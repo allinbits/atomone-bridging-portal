@@ -21,14 +21,14 @@ describe(
     );
 
     it(
-      "devnet is the only available network and carries both spectre routes",
+      "devnet is the only available network and carries the spectre routes",
       () => {
         expect(NETWORKS.devnet.available).toBe(true);
         expect(NETWORKS.testnet.available).toBe(false);
         expect(NETWORKS.mainnet.available).toBe(false);
 
         const routes = NETWORKS.devnet.routes;
-        expect(routes.length).toBe(2);
+        expect(routes.length).toBe(4);
         for (const route of routes) {
           expect(route.evmChain).toBe("sepolia");
         }
@@ -44,6 +44,9 @@ describe(
         expect(cosmos.chainId).toBe("atomone-devnet-1");
         expect(cosmos.spectreClientId).toBe("spectre-0");
         expect(cosmos.feeDenom).toBe("uphoton");
+        // the LCD is a separate host from the RPC and must end with "/" (callers append "cosmos/...")
+        expect(cosmos.rest).toBe("https://atomone-devnet-1-api.allinbits.services/");
+        expect(cosmos.rest).not.toBe(cosmos.rpc);
         expect(evm.chain).toBe("sepolia");
         expect(evm.clientId).toBe("atomone-1");
         expect(evm.ics20).toMatch(/^0x[0-9a-fA-F]{40}$/);

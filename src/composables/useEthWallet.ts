@@ -338,6 +338,28 @@ const useEthWalletInstance = () => {
     }
   };
 
+  /** Polls the connected provider until the tx is mined; returns the raw JSON-RPC receipt. */
+  const waitForReceipt = async (hash: `0x${string}`, timeoutMs = 10 * 60 * 1000): Promise<{ status: string }> => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (!activeProvider.value) {
+        throw new Error("No Ethereum provider connected");
+      }
+      const receipt = await activeProvider.value.request({
+        method: "eth_getTransactionReceipt",
+        params: [hash]
+      }) as { status: string } | null;
+      if (receipt) {
+        return receipt;
+      }
+      await new Promise((resolve) => setTimeout(
+        resolve,
+        2000
+      ));
+    }
+    throw new Error(`Timed out waiting for tx ${hash} to be mined`);
+  };
+
   const ensureAllowance = async (
     tokenAddress: `0x${string}`,
     spenderAddress: `0x${string}`,
@@ -391,17 +413,10 @@ const useEthWalletInstance = () => {
       chain
     });
 
-    // Wait for approval tx to be mined before proceeding
-    let receipt = null;
-    while (!receipt) {
-      await new Promise((resolve) => setTimeout(
-        resolve,
-        2000
-      ));
-      receipt = await activeProvider.value.request({
-        method: "eth_getTransactionReceipt",
-        params: [hash]
-      });
+    // Wait for approval tx to be mined before proceeding; a reverted approve must not continue
+    const receipt = await waitForReceipt(hash);
+    if (receipt.status !== "0x1") {
+      throw new Error(`ERC20 approve reverted (tx ${hash})`);
     }
   };
 
@@ -488,6 +503,10 @@ const useEthWalletInstance = () => {
           ]
         });
         chainId.value = targetChainConfig.id;
+        walletClient.value = createWalletClient({
+          chain: targetChainConfig,
+          transport: custom(activeProvider.value)
+        });
       } else {
         throw switchError;
       }
@@ -518,7 +537,8 @@ const useEthWalletInstance = () => {
     sendTransaction,
     signMessage,
     switchChain,
-    ensureAllowance
+    ensureAllowance,
+    waitForReceipt
   };
 };
 

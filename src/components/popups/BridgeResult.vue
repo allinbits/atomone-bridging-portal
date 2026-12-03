@@ -1,14 +1,28 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 
 import { bus } from "@/bus";
 import ModalWrap from "@/components/common/ModalWrap.vue";
+import type { BridgeSubmitted } from "@/composables/useBridge";
+import { useNetwork } from "@/composables/useNetwork";
+import { EVM_EXPLORER_TX } from "@/networks";
+
+/*
+ * Spectre transfers are not indexed by Union, so status comes straight from the
+ * chains: the source tx (already mined when this opens for EVM sends) and, for
+ * AtomOne sends, the IBC v2 packet commitment, which ibc-go deletes once the
+ * relayer delivers the acknowledgement (or a timeout) back to AtomOne.
+ */
+type Stage = "submitted" | "confirmed" | "relayed" | "failed";
+
+const { networkConfig } = useNetwork();
 
 const isOpen = ref(false);
 const success = ref(false);
-const packetHash = ref("");
+const submitted = ref<BridgeSubmitted | null>(null);
 const errorMessage = ref("");
-const transferConfirmed = ref(false);
+const stage = ref<Stage>("submitted");
+const packetSequence = ref<string | null>(null);
 
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -19,87 +33,112 @@ const stopPolling = () => {
   }
 };
 
-const pollTransferStatus = (hash: string) => {
-  transferConfirmed.value = false;
-  stopPolling();
+const explorerUrl = computed(() => {
+  const s = submitted.value;
+  if (!s) return "";
+  if (s.sourceKind === "cosmos") {
+    const prefix = networkConfig.value.cosmos.explorerTx;
+    return prefix
+      ? prefix + s.txHash
+      : "";
+  }
+  return EVM_EXPLORER_TX[s.route.evmChain] + s.txHash;
+});
 
-  const query = {
-    query: `query TransferByPacketHash($packet_hash: String!) {
-  v2_transfers(args: {p_packet_hash: $packet_hash}) {
-    sender_canonical
-    sender_display
-    source_chain {
-      universal_chain_id
-    }
-    transfer_send_transaction_hash
-    receiver_canonical
-    receiver_display
-    destination_chain {
-      universal_chain_id
-    }
-    transfer_send_timestamp
-    transfer_recv_timestamp
-    transfer_timeout_transaction_hash
-    base_token
-    base_amount
-    quote_amount
-    quote_token
-    success
-    traces {
-      type
-      height
-      block_hash
-      timestamp
-      transaction_hash
-      chain {
-        universal_chain_id
-        rpc_type
-      }
+const statusText = computed(() => {
+  const s = submitted.value;
+  if (!s) return "";
+  switch (stage.value) {
+    case "submitted":
+      return "Waiting for the source transaction to be indexed";
+    case "confirmed":
+      return s.sourceKind === "cosmos"
+        ? `Packet ${packetSequence.value ?? ""} sent; waiting for the relayer to deliver it to ${s.route.dest} and return the acknowledgement`
+        : `Transfer sent on ${s.route.src}; the relayer delivers it to ${s.route.dest} after ${s.route.src} finality (about 15 minutes)`;
+    case "relayed":
+      return `Packet ${packetSequence.value ?? ""} acknowledged: the transfer completed (or timed out and was refunded)`;
+    case "failed":
+      return "The source transaction failed on-chain";
+  }
+  return "";
+});
+
+type TxEvent = { type: string;
+  attributes: { key: string;
+    value: string; }[]; };
+
+const findPacketSequence = (events: TxEvent[], clientId: string): string | null => {
+  for (const ev of events) {
+    if (ev.type !== "send_packet") continue;
+    const attrs = new Map(ev.attributes.map((a) => [
+      a.key,
+      a.value
+    ]));
+    if (attrs.get("packet_source_client") === clientId && attrs.get("packet_sequence")) {
+      return attrs.get("packet_sequence") ?? null;
     }
   }
-}`,
-    variables: { packet_hash: hash },
-    operationName: "TransferByPacketHash"
-  };
+  return null;
+};
 
+const pollCosmos = (s: BridgeSubmitted) => {
+  const rest = networkConfig.value.cosmos.rest;
   const check = async () => {
     try {
-      const res = await fetch(
-        "https://graphql.union.build/v1/graphql",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(query)
+      if (stage.value === "submitted") {
+        const res = await fetch(`${rest}cosmos/tx/v1beta1/txs/${s.txHash}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.tx_response?.code !== 0) {
+          stage.value = "failed";
+          stopPolling();
+          return;
         }
-      );
-      const data = await res.json();
-      const transfers = data?.data?.v2_transfers;
-      if (transfers && transfers.length > 0) {
-        transferConfirmed.value = true;
-        stopPolling();
+        packetSequence.value = findPacketSequence(
+          data.tx_response.events ?? [],
+          s.route.sourceChannel
+        );
+        stage.value = "confirmed";
+        if (!packetSequence.value) {
+          stopPolling();
+        }
+        return;
+      }
+      if (stage.value === "confirmed" && packetSequence.value) {
+        const res = await fetch(`${rest}ibc/core/channel/v2/clients/${s.route.sourceChannel}/packet_commitments/${packetSequence.value}`);
+        // ibc-go answers 404 "packet commitment hash not found" once ack/timeout cleared it
+        if (res.status === 404) {
+          stage.value = "relayed";
+          stopPolling();
+        }
       }
     } catch {
       // silently retry on next interval
     }
   };
-
   check();
   pollTimer = setInterval(
     check,
-    5000
+    6000
   );
 };
 
 bus.on(
   "bridge-success",
-  (hash) => {
+  (payload) => {
+    stopPolling();
+    const s = payload as BridgeSubmitted;
     success.value = true;
-    packetHash.value = hash as string;
+    submitted.value = s;
     errorMessage.value = "";
-    transferConfirmed.value = false;
+    packetSequence.value = null;
     isOpen.value = true;
-    if (hash) {
-      pollTransferStatus(hash as string);
+    if (s.sourceKind === "cosmos") {
+      stage.value = "submitted";
+      pollCosmos(s);
+    } else {
+      // the EVM hook already waited for a successful receipt
+      stage.value = "confirmed";
     }
   }
 );
@@ -108,9 +147,8 @@ bus.on(
   "bridge-error",
   (err) => {
     success.value = false;
-    packetHash.value = "";
+    submitted.value = null;
     errorMessage.value = String(err) || "Transaction failed";
-    transferConfirmed.value = false;
     stopPolling();
     isOpen.value = true;
   }
@@ -133,23 +171,21 @@ const close = () => {
             <p class="text-grey-100 text-center text-200">
               Your bridge transaction has been submitted successfully.
             </p>
-            <div v-if="packetHash" class="flex items-center justify-center gap-3">
+            <div v-if="submitted && explorerUrl" class="flex items-center justify-center gap-3">
               <a
-                :href="'https://app.union.build/explorer/transfers/' + packetHash"
+                :href="explorerUrl"
                 target="_blank"
                 rel="noopener"
                 class="text-light text-200 underline hover:opacity-70 duration-150"
               >
-                View Transfer on Union Explorer
+                View source transaction on {{ submitted.route.src }}
               </a>
-              <Icon v-if="!transferConfirmed" icon="loading" :size="1.2" />
-              <Icon v-else icon="check" :size="1.2" class="text-green-200" />
             </div>
-            <div v-if="packetHash" class="flex items-center justify-center gap-2">
-              <Icon v-if="!transferConfirmed" icon="loading" :size="0.8" />
-              <Icon v-else icon="check" :size="0.8" class="text-green-200" />
-              <span class="text-grey-100 text-100">
-                {{ transferConfirmed ? 'Tx found on Union' : 'Waiting for Tx to be available on Union' }}
+            <div v-if="submitted" class="flex items-center justify-center gap-2">
+              <Icon v-if="stage === 'submitted' || stage === 'confirmed'" icon="loading" :size="0.8" />
+              <Icon v-else-if="stage === 'relayed'" icon="check" :size="0.8" class="text-green-200" />
+              <span class="text-grey-100 text-100 text-center">
+                {{ statusText }}
               </span>
             </div>
           </template>

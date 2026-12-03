@@ -7,6 +7,7 @@ import { bus } from "@/bus";
 import chainConfig from "@/chain-config.json";
 import UserBalance from "@/components//helper/UserBalance.vue";
 import ConnectButton from "@/components/ui/ConnectButton.vue";
+import { useNetwork } from "@/composables/useNetwork";
 import { getWalletHelp, useWallet, Wallets } from "@/composables/useWallet";
 import { shorten } from "@/utility";
 
@@ -20,9 +21,15 @@ const publicAddress = ref("");
 
 const { connect, signOut, address, loggedIn, keplr, leap, cosmostation } = useWallet();
 
-const balancesFetcher = (addr: Ref<string>) => fetch(`${chainConfig.rest}cosmos/bank/v1beta1/balances/${addr.value}?pagination.limit=1000`).then((response) => response.json());
+const { network, networkConfig } = useNetwork();
+// Query the selected network's LCD (chain-config.json is mainnet-only)
+const balancesFetcher = (addr: Ref<string>) => fetch(`${networkConfig.value.cosmos.rest}cosmos/bank/v1beta1/balances/${addr.value}?pagination.limit=1000`).then((response) => response.json());
 const { data: balances } = useQuery({
-  queryKey: ["balances"],
+  queryKey: [
+    "balances",
+    network,
+    address
+  ],
   queryFn: () => balancesFetcher(address),
   enabled: loggedIn
 });
