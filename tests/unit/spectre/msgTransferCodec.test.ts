@@ -231,7 +231,7 @@ describe(
         expect(encodeObject.typeUrl).toBe(SPECTRE_MSG_TRANSFER_TYPE_URL);
         const value = encodeObject.value as { encoding: string } & MsgTransfer;
         expect(value.sourcePort).toBe("transfer");
-        expect(value.sourceChannel).toBe("spectre-0");
+        expect(value.sourceChannel).toBe("spectre-1");
         expect(value.token.denom).toBe("uatone");
         expect(value.token.amount).toBe("1000000");
         expect(value.sender).toBe(SAMPLE.sender);

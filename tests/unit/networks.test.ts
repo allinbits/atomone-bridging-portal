@@ -42,13 +42,13 @@ describe(
       () => {
         const { cosmos, evm } = NETWORKS.devnet;
         expect(cosmos.chainId).toBe("atomone-devnet-1");
-        expect(cosmos.spectreClientId).toBe("spectre-0");
+        expect(cosmos.spectreClientId).toBe("spectre-1");
         expect(cosmos.feeDenom).toBe("uphoton");
         // the LCD is a separate host from the RPC and must end with "/" (callers append "cosmos/...")
         expect(cosmos.rest).toBe("https://atomone-devnet-1-api.allinbits.services/");
         expect(cosmos.rest).not.toBe(cosmos.rpc);
         expect(evm.chain).toBe("sepolia");
-        expect(evm.clientId).toBe("atomone-1");
+        expect(evm.clientId).toBe("atomone-2");
         expect(evm.ics20).toMatch(/^0x[0-9a-fA-F]{40}$/);
         expect(evm.ics26).toMatch(/^0x[0-9a-fA-F]{40}$/);
         expect(evm.erc20).toMatch(/^0x[0-9a-fA-F]{40}$/);

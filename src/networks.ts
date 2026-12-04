@@ -84,12 +84,12 @@ const DEVNET_COSMOS_RPC = env.VITE_SPECTRE_COSMOS_RPC ?? "https://atomone-devnet
 // The devnet RPC host does not serve the LCD; the REST API lives on the -api host.
 const DEVNET_COSMOS_REST = withTrailingSlash(env.VITE_SPECTRE_COSMOS_REST ?? "https://atomone-devnet-1-api.allinbits.services/");
 const DEVNET_COSMOS_CHAIN_ID = env.VITE_SPECTRE_COSMOS_CHAIN_ID ?? "atomone-devnet-1";
-const DEVNET_COSMOS_CLIENT_ID = env.VITE_SPECTRE_COSMOS_CLIENT_ID ?? "spectre-0";
-const DEVNET_EVM_CLIENT_ID = env.VITE_SPECTRE_EVM_CLIENT_ID ?? "atomone-1";
+const DEVNET_COSMOS_CLIENT_ID = env.VITE_SPECTRE_COSMOS_CLIENT_ID ?? "spectre-1";
+const DEVNET_EVM_CLIENT_ID = env.VITE_SPECTRE_EVM_CLIENT_ID ?? "atomone-2";
 const DEVNET_ICS20 = (env.VITE_SPECTRE_ICS20_ADDRESS ?? "0xf933092b9632ae8b9d9a4984288a52a557848fbf") as `0x${string}`;
 const DEVNET_ICS26 = (env.VITE_SPECTRE_ICS26_ROUTER_ADDRESS ?? "0x5a106d6892495b026774843751271d5e3b528554") as `0x${string}`;
 const DEVNET_ERC20 = (env.VITE_SPECTRE_ERC20_ADDRESS ?? "0x7d4874e2b462e47750663e9b3b7f8840ec3c376c") as `0x${string}`;
-const DEVNET_WRAPPED_UATONE = (env.VITE_SPECTRE_WRAPPED_UATONE_ADDRESS ?? "0x0cBa733eC8473942d8cc94948eB875Dd7976eE3d") as `0x${string}`;
+const DEVNET_WRAPPED_UATONE = (env.VITE_SPECTRE_WRAPPED_UATONE_ADDRESS ?? "0x11D1d3B2602aaA808111f257462e3b29A78DE72c") as `0x${string}`;
 // Test ERC20 ("TERC") deployed by E2ETestDeploy: 18 decimals on-chain.
 const DEVNET_ERC20_SYMBOL = env.VITE_SPECTRE_ERC20_SYMBOL ?? "TERC";
 const DEVNET_ERC20_DECIMALS = Number(env.VITE_SPECTRE_ERC20_DECIMALS ?? 18);

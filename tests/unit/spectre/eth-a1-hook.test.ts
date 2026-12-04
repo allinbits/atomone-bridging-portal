@@ -57,7 +57,7 @@ describe(
         expect(transfer.baseToken.toLowerCase()).toBe(SPECTRE_ERC20_ADDRESS.toLowerCase());
         expect(transfer.amount).toBe(1000000n);
         expect(transfer.receiver).toBe(RECEIVER);
-        expect(transfer.sourceClient).toBe("atomone-1");
+        expect(transfer.sourceClient).toBe("atomone-2");
         expect(transfer.destPort).toBe("transfer");
         expect(transfer.memo).toBe("");
         // timeout is in SECONDS on the EVM side

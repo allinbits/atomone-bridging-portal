@@ -18,7 +18,7 @@ describe(
           "uatone"
         );
         expect(out?.baseToken).toBe("uatone");
-        expect(out?.quoteToken).toBe("0x0cBa733eC8473942d8cc94948eB875Dd7976eE3d");
+        expect(out?.quoteToken).toBe("0x11D1d3B2602aaA808111f257462e3b29A78DE72c");
         expect(out?.decimals).toBe(6);
         expect(out?.sourceChannel).toBe(cosmos.spectreClientId);
         expect(isCosmosSource(out!)).toBe(true);
@@ -30,7 +30,7 @@ describe(
           "uatone"
         );
         // returning ATONE burns the wrapped token, it is NOT the 18-decimal test ERC20
-        expect(back?.baseToken).toBe("0x0cBa733eC8473942d8cc94948eB875Dd7976eE3d");
+        expect(back?.baseToken).toBe("0x11D1d3B2602aaA808111f257462e3b29A78DE72c");
         expect(back?.quoteToken).toBe("uatone");
         expect(back?.decimals).toBe(6);
         expect(back?.sourceChannel).toBe(evm.clientId);
@@ -51,7 +51,7 @@ describe(
         expect(inbound?.baseToken).toBe(evm.erc20);
         expect(inbound?.decimals).toBe(18);
         expect(inbound?.symbol).toBe("TERC");
-        expect(inbound?.quoteToken).toBe("ibc/B386BEA8DF7BDFCCBFBF10A7891B01692CC3FA792EA6E1EEB0297AF7B1CD894B");
+        expect(inbound?.quoteToken).toBe("ibc/A8EE5FD5ABA79E115037148445C9268F610285A214BC2734E7F5E03618FE6EC3");
 
         const outbound = findRoute(
           routes,
@@ -80,12 +80,16 @@ describe(
   "ibcVoucherDenom",
   () => {
     it(
-      "matches the live devnet voucher for the Sepolia test ERC20",
+      "matches the devnet vouchers for the Sepolia test ERC20 (old spectre-0 and current spectre-1 paths)",
       () => {
         expect(ibcVoucherDenom(
           "spectre-0",
           "0x7d4874e2b462e47750663e9b3b7f8840ec3c376c"
         )).toBe("ibc/B386BEA8DF7BDFCCBFBF10A7891B01692CC3FA792EA6E1EEB0297AF7B1CD894B");
+        expect(ibcVoucherDenom(
+          "spectre-1",
+          "0x7d4874e2b462e47750663e9b3b7f8840ec3c376c"
+        )).toBe("ibc/A8EE5FD5ABA79E115037148445C9268F610285A214BC2734E7F5E03618FE6EC3");
       }
     );
   }
