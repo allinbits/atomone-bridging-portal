@@ -9,29 +9,8 @@ import {
   formatUnits,
   type WalletClient
 } from "viem";
-import { base, mainnet } from "viem/chains";
+import { mainnet, sepolia } from "viem/chains";
 import { computed, nextTick, Ref, ref } from "vue";
-
-import routes from "@/routes.json";
-
-// ERC20 token addresses on Ethereum (from routes.json)
-const getTokenAddress = (denom: string): `0x${string}` | null => {
-  const route = routes.find((r) => r.src === "AtomOne" && r.dest === "Ethereum" && r.denom === denom);
-  return route?.quoteToken as `0x${string}` | null;
-};
-
-export const ERC20_TOKENS = {
-  ATONE: {
-    address: getTokenAddress("uatone"),
-    symbol: "ATONE",
-    decimals: 6
-  },
-  PHOTON: {
-    address: getTokenAddress("uphoton"),
-    symbol: "PHOTON",
-    decimals: 6
-  }
-} as const;
 
 export enum EthWallets {
   metamask = "MetaMask",
@@ -59,12 +38,14 @@ export const getEthWalletHelp = (wallet: EthWallets) => {
   }
 };
 
-export type SupportedChain = "ethereum" | "base";
+export type SupportedChain = "ethereum" | "sepolia";
 
 const chainConfig = {
   ethereum: mainnet,
-  base: base
+  sepolia: sepolia
 };
+
+const chainById = (id: number | null | undefined) => Object.values(chainConfig).find((chain) => chain.id === id) ?? mainnet;
 
 // EIP-1193 Provider type for internal use
 type EIP1193Provider = NonNullable<typeof window.ethereum>;
@@ -143,18 +124,13 @@ const useEthWalletInstance = () => {
     chainId.value = parsedChainId;
 
     if (activeProvider.value) {
-      const chain = parsedChainId === base.id
-        ? base
-        : mainnet;
       walletClient.value = createWalletClient({
-        chain,
+        chain: chainById(parsedChainId),
         transport: custom(activeProvider.value)
       });
     }
 
     queryClient.invalidateQueries({ queryKey: ["eth-balance"] });
-    queryClient.invalidateQueries({ queryKey: ["eth-atone-balance"] });
-    queryClient.invalidateQueries({ queryKey: ["eth-photon-balance"] });
   };
 
   const refreshAddress = async () => {
@@ -176,8 +152,6 @@ const useEthWalletInstance = () => {
     }
     await nextTick();
     queryClient.invalidateQueries({ queryKey: ["eth-balance"] });
-    queryClient.invalidateQueries({ queryKey: ["eth-atone-balance"] });
-    queryClient.invalidateQueries({ queryKey: ["eth-photon-balance"] });
   };
 
   const setupEventListeners = (provider: EIP1193Provider) => {
@@ -340,6 +314,28 @@ const useEthWalletInstance = () => {
     }
   };
 
+  /** Polls the connected provider until the tx is mined; returns the raw JSON-RPC receipt. */
+  const waitForReceipt = async (hash: `0x${string}`, timeoutMs = 10 * 60 * 1000): Promise<{ status: string }> => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (!activeProvider.value) {
+        throw new Error("No Ethereum provider connected");
+      }
+      const receipt = await activeProvider.value.request({
+        method: "eth_getTransactionReceipt",
+        params: [hash]
+      }) as { status: string } | null;
+      if (receipt) {
+        return receipt;
+      }
+      await new Promise((resolve) => setTimeout(
+        resolve,
+        2000
+      ));
+    }
+    throw new Error(`Timed out waiting for tx ${hash} to be mined`);
+  };
+
   const ensureAllowance = async (
     tokenAddress: `0x${string}`,
     spenderAddress: `0x${string}`,
@@ -393,34 +389,11 @@ const useEthWalletInstance = () => {
       chain
     });
 
-    // Wait for approval tx to be mined before proceeding
-    let receipt = null;
-    while (!receipt) {
-      await new Promise((resolve) => setTimeout(
-        resolve,
-        2000
-      ));
-      receipt = await activeProvider.value.request({
-        method: "eth_getTransactionReceipt",
-        params: [hash]
-      });
+    // Wait for approval tx to be mined before proceeding; a reverted approve must not continue
+    const receipt = await waitForReceipt(hash);
+    if (receipt.status !== "0x1") {
+      throw new Error(`ERC20 approve reverted (tx ${hash})`);
     }
-  };
-
-  const getAtoneBalance = async (): Promise<string> => {
-    if (!ERC20_TOKENS.ATONE.address) return "0";
-    return getTokenBalance(
-      ERC20_TOKENS.ATONE.address,
-      ERC20_TOKENS.ATONE.decimals
-    );
-  };
-
-  const getPhotonBalance = async (): Promise<string> => {
-    if (!ERC20_TOKENS.PHOTON.address) return "0";
-    return getTokenBalance(
-      ERC20_TOKENS.PHOTON.address,
-      ERC20_TOKENS.PHOTON.decimals
-    );
   };
 
   const sendTransaction = async (tx: {
@@ -437,9 +410,7 @@ const useEthWalletInstance = () => {
       to: tx.to as `0x${string}`,
       value: tx.value,
       data: tx.data,
-      chain: chainId.value === base.id
-        ? base
-        : mainnet
+      chain: chainById(chainId.value)
     });
 
     return hash;
@@ -492,6 +463,10 @@ const useEthWalletInstance = () => {
           ]
         });
         chainId.value = targetChainConfig.id;
+        walletClient.value = createWalletClient({
+          chain: targetChainConfig,
+          transport: custom(activeProvider.value)
+        });
       } else {
         throw switchError;
       }
@@ -517,12 +492,11 @@ const useEthWalletInstance = () => {
     connect,
     getBalance,
     getTokenBalance,
-    getAtoneBalance,
-    getPhotonBalance,
     sendTransaction,
     signMessage,
     switchChain,
-    ensureAllowance
+    ensureAllowance,
+    waitForReceipt
   };
 };
 

@@ -1,9 +1,7 @@
 import { fileURLToPath, URL } from "node:url";
 
 import { defineConfig, devices } from "@playwright/experimental-ct-vue";
-import graphql from "@rollup/plugin-graphql";
 import vue from "@vitejs/plugin-vue";
-import { PluginOption } from "vite";
 import { nodePolyfills } from "vite-plugin-node-polyfills";
 
 /**
@@ -57,8 +55,7 @@ export default defineConfig({
             process: true
           }
         }),
-        vue(),
-        graphql() as PluginOption
+        vue()
       ],
       resolve: {
         alias: {

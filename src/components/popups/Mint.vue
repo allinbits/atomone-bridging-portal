@@ -12,13 +12,19 @@ import CommonButton from "@/components/ui/CommonButton.vue";
 import Icon from "@/components/ui/Icon.vue";
 import UiInfo from "@/components/ui/UiInfo.vue";
 import UiInput from "@/components/ui/UiInput.vue";
+import { useNetwork } from "@/composables/useNetwork";
 import { usePhoton } from "@/composables/usePhoton";
 import { useWallet, Wallets } from "@/composables/useWallet";
 import { toPlainObjectString } from "@/utility";
 
-const fetcher = () => fetch(chainConfig.rest + "cosmos/bank/v1beta1/supply").then((response) => response.json());
+const { network, networkConfig } = useNetwork();
+// Conversion rate must come from the selected network's supply, not mainnet's
+const fetcher = () => fetch(networkConfig.value.cosmos.rest + "cosmos/bank/v1beta1/supply").then((response) => response.json());
 const { data } = useQuery({
-  queryKey: ["supplies"],
+  queryKey: [
+    "supplies",
+    network
+  ],
   queryFn: () => fetcher()
 });
 const isOpen = ref(false);

@@ -1,136 +1,201 @@
-import { EncodeObject } from "@cosmjs/proto-signing";
-import { MsgTransfer } from "cosmjs-types/ibc/applications/transfer/v1/tx";
-import { RpcTransactionRequest } from "viem";
+import { parseUnits } from "viem";
 import { ref } from "vue";
 
+import { useNetwork } from "@/composables/useNetwork";
 import { useWallet } from "@/composables/useWallet";
-import { makeAtoneToEthTransaction } from "@/ics20/a1-eth-hook.ts";
-import { BASE_ZKGM_ADDRESS, ETH_ZKGM_ADDRESS } from "@/ics20/constants.ts";
-import { makeEthToAtoneTransaction } from "@/ics20/eth-a1-hook.ts";
-import routes from "@/routes.json";
+import type { NetworkConfig, SpectreRoute } from "@/networks";
+import { makeSpectreA1ToEthTransfer } from "@/spectre/a1-eth-hook.ts";
+import { SPECTRE_DEFAULT_GAS, SPECTRE_GAS_MULTIPLIER } from "@/spectre/constants.ts";
+import { makeSpectreEthToA1Transfer } from "@/spectre/eth-a1-hook.ts";
+import { spectreFeeAmount } from "@/spectre/fees.ts";
+import { createSpectreSigningClient } from "@/spectre/msgTransferCodec.ts";
 
-import { type SupportedChain, useEthWallet } from "./useEthWallet.ts";
+import { useEthWallet } from "./useEthWallet.ts";
 
-const buildBridgeInfo = async (src: string, dest: string, rcpt: string, sender: string, denom: string, amount: string) => {
-  const route = routes.find((r) => r.src.toLowerCase() === src.toLowerCase() && r.dest.toLowerCase() === dest.toLowerCase() && denom === r.denom);
-  if (!route) {
-    throw new Error(`Bridge from ${src} to ${dest} with denom ${denom} is not supported.`);
+export type BridgeSourceKind = "cosmos" | "evm";
+
+export interface BridgeSubmitted {
+
+  /** source-chain transaction hash (cosmos tx hash or EVM tx hash) */
+  txHash: string;
+  sourceKind: BridgeSourceKind;
+  route: SpectreRoute;
+}
+
+export const findRoute = (routes: SpectreRoute[], src: string, dest: string, denom: string) => routes.find((r) => r.src.toLowerCase() === src.toLowerCase() && r.dest.toLowerCase() === dest.toLowerCase() && denom === r.denom);
+
+/** A route starts on AtomOne when its base token is a bank denom rather than an ERC20 address. */
+export const isCosmosSource = (route: SpectreRoute) => !route.baseToken.startsWith("0x");
+
+/**
+ * Converts a user-entered decimal amount to base units using the route's token
+ * decimals. Uses string math (viem parseUnits) so 18-decimal tokens do not lose
+ * precision the way Number(amount) * 10 ** decimals does.
+ */
+export const toBaseUnits = (amount: string, decimals: number): bigint => {
+  const trimmed = amount.trim();
+  if (!(/^\d*\.?\d*$/).test(trimmed) || trimmed === "" || trimmed === ".") {
+    throw new Error(`Invalid amount: ${amount}`);
   }
-  if (src === "atomone") {
-    const { hash, ...memo } = await makeAtoneToEthTransaction(
-      src,
-      dest,
-      sender,
-      rcpt,
-      BigInt(amount),
-      route.baseToken,
-      route.quoteToken,
-      route.metadata
+  const base = parseUnits(
+    trimmed,
+    decimals
+  );
+  if (base <= 0n) {
+    throw new Error("Amount must be greater than zero");
+  }
+  return base;
+};
+
+const createSpectreCosmosBridge = async (network: NetworkConfig, route: SpectreRoute, rcpt: string, amount: bigint, loading: { value: boolean }): Promise<BridgeSubmitted> => {
+  const { address, signer } = useWallet();
+  if (!address.value || !signer.value) {
+    throw new Error("Connect your AtomOne wallet first");
+  }
+
+  const transfer = makeSpectreA1ToEthTransfer({
+    sender: address.value,
+    receiver: rcpt,
+    denom: route.baseToken,
+    amount,
+    sourceChannel: route.sourceChannel
+  });
+
+  loading.value = true;
+  try {
+    const client = await createSpectreSigningClient(
+      network.cosmos.rpc,
+      signer.value
+    );
+    let gas = SPECTRE_DEFAULT_GAS;
+    try {
+      const simulated = await client.simulate(
+        address.value,
+        [transfer],
+        ""
+      );
+      if (simulated > 0) {
+        gas = Math.ceil(simulated * SPECTRE_GAS_MULTIPLIER);
+      }
+    } catch (e) {
+      // report it instead of broadcasting a transaction that would most likely fail too
+      throw new Error(`Could not estimate the transfer fee: ${e instanceof Error
+        ? e.message
+        : String(e)}`);
+    }
+    const feeAmount = spectreFeeAmount(
+      gas,
+      network.cosmos.gasPrice
+    );
+    const result = await client.signAndBroadcast(
+      address.value,
+      [transfer],
+      {
+        amount: [
+          { amount: feeAmount.toString(),
+            denom: network.cosmos.feeDenom }
+        ],
+        gas: gas.toString()
+      }
+    );
+    if (result.code !== 0) {
+      throw new Error(`Spectre transfer failed with code ${result.code}: ${result.rawLog}`);
+    }
+    return { txHash: result.transactionHash,
+      sourceKind: "cosmos",
+      route };
+  } finally {
+    loading.value = false;
+  }
+};
+
+const createSpectreEvmBridge = async (network: NetworkConfig, route: SpectreRoute, rcpt: string, amount: bigint, loading: { value: boolean }): Promise<BridgeSubmitted> => {
+  const { walletClient, address, loggedIn, ensureAllowance, switchChain, waitForReceipt } = useEthWallet();
+  if (!loggedIn.value || !address.value) {
+    throw new Error("Connect your Ethereum wallet first");
+  }
+
+  await switchChain(route.evmChain);
+
+  const baseToken = route.baseToken as `0x${string}`;
+  const { to, data, approveSpender } = makeSpectreEthToA1Transfer({
+    baseToken,
+    amount,
+    receiver: rcpt,
+    sourceClient: route.sourceChannel,
+    ics20: network.evm.ics20
+  });
+
+  loading.value = true;
+  try {
+    await ensureAllowance(
+      baseToken,
+      approveSpender,
+      amount,
+      route.evmChain
     );
 
-    return { memo,
-      hash,
-      baseToken: route.baseToken,
-      receiver: dest === "ethereum"
-        ? ETH_ZKGM_ADDRESS
-        : BASE_ZKGM_ADDRESS };
-  } else {
-    const { hash, ...tx } = await makeEthToAtoneTransaction(
-      src,
-      dest,
-      sender,
-      rcpt,
-      BigInt(amount),
-      route.baseToken,
-      route.quoteToken,
-      route.metadata
-    );
-    return { hash,
-      memo: tx.preparedRequest,
-      baseToken: route.baseToken,
-      receiver: tx.preparedRequest.to as string };
+    if (!walletClient.value) {
+      throw new Error("Ethereum wallet client unavailable");
+    }
+    const hash = await walletClient.value.sendTransaction({
+      account: address.value as `0x${string}`,
+      to,
+      value: BigInt(0),
+      data,
+      chain: walletClient.value.chain
+    });
+    const receipt = await waitForReceipt(hash);
+    if (receipt.status !== "0x1") {
+      throw new Error(`sendTransfer reverted on ${route.evmChain} (tx ${hash})`);
+    }
+    return { txHash: hash,
+      sourceKind: "evm",
+      route };
+  } finally {
+    loading.value = false;
   }
 };
 
 export const useBridges = () => {
   const loading = ref(false);
+  const { networkConfig } = useNetwork();
 
-  const createBridge = async (src: string, dest: string, rcpt: string, denom: string, amount: string) => {
-    if (src === "atomone") {
-      const { sendTx, address } = useWallet();
-      const { memo, receiver, hash } = await buildBridgeInfo(
-        src,
-        dest,
-        rcpt,
-        address.value,
-        denom,
-        amount
-      );
-      const msg = MsgTransfer.fromPartial({
-        sender: address.value,
-        sourcePort: "transfer",
-        sourceChannel: "channel-2",
-        token: {
-          denom,
-          amount: amount + ""
-        },
-        receiver,
-        memo: JSON.stringify(memo),
-        timeoutHeight: undefined,
-        timeoutTimestamp: BigInt(Date.now() + 10 * 60 * 1000) * BigInt(1_000_000) // 10 minutes from now
-      });
-      const transfer: EncodeObject = {
-        typeUrl: "/ibc.applications.transfer.v1.MsgTransfer",
-        value: msg
-      };
-
-      loading.value = true;
-      try {
-        await sendTx([transfer]);
-        return { packetHash: hash };
-      } finally {
-        loading.value = false;
-      }
+  /**
+   * @param amount user-entered decimal amount (e.g. "1.5"), scaled by the
+   * route's token decimals.
+   */
+  const createBridge = async (src: string, dest: string, rcpt: string, denom: string, amount: string): Promise<BridgeSubmitted> => {
+    const network = networkConfig.value;
+    const route = findRoute(
+      network.routes,
+      src,
+      dest,
+      denom
+    );
+    if (!route) {
+      throw new Error(`Bridge from ${src} to ${dest} with denom ${denom} is not supported on ${network.label}.`);
     }
-    if (src === "ethereum" || src === "base") {
-      const { address, walletClient, ensureAllowance, switchChain } = useEthWallet();
-
-      await switchChain(src as SupportedChain);
-
-      const { memo, receiver, baseToken, hash } = await buildBridgeInfo(
-        src,
-        dest,
-        rcpt,
-        address.value,
-        denom,
-        amount
+    const baseAmount = toBaseUnits(
+      amount,
+      route.decimals
+    );
+    if (isCosmosSource(route)) {
+      return createSpectreCosmosBridge(
+        network,
+        route,
+        rcpt.trim(),
+        baseAmount,
+        loading
       );
-
-      loading.value = true;
-      try {
-        if (baseToken.startsWith("0x")) {
-          await ensureAllowance(
-            baseToken as `0x${string}`,
-            receiver as `0x${string}`,
-            BigInt(amount),
-            src as SupportedChain
-          );
-        }
-
-        const [account] = await walletClient.value!.getAddresses();
-
-        await walletClient.value?.sendTransaction({
-          to: receiver as `0x${string}`,
-          value: BigInt(0),
-          data: (memo as RpcTransactionRequest).data,
-          account,
-          chain: undefined
-        });
-        return { packetHash: hash };
-      } finally {
-        loading.value = false;
-      }
     }
+    return createSpectreEvmBridge(
+      network,
+      route,
+      rcpt.trim(),
+      baseAmount,
+      loading
+    );
   };
   return { createBridge,
     loading };
