@@ -7,7 +7,19 @@ on:
   pull_request:
     branches:
       - main
+  # Packet delivery (and thus the ACK waits) needs the devnet relayer and EVM
+  # finality, so it is asserted nightly and on manual runs instead of every push.
+  schedule:
+    - cron: "0 3 * * *"
   workflow_dispatch:
+    inputs:
+      wait_for_ack:
+        description: Wait for packet delivery (needs the devnet relayer, ~15-25 min)
+        type: boolean
+        default: true
+
+env:
+  TEST_ENABLE_WAIT_FOR_ACK: ${{ (github.event_name == 'schedule' || inputs.wait_for_ack == true) && 'true' || 'false' }}
 
 jobs:
   bridge-e2e:
@@ -34,15 +46,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # Packet delivery (and thus the opt-in ACK waits) needs the relayer
-      # against the devnet spectre deployment, which CI does not run; the tests
-      # assert the send legs only and skip the waits by default.
-      - name: Run ${{ matrix.test }}
+      - name: Run ${{ matrix.test }} (ack wait: ${{ github.event_name == 'schedule' || inputs.wait_for_ack == true }})
         env:
           TEST_MNEMONIC: ${{ secrets.TEST_MNEMONIC }}
           TEST_EVM_ADDRESS: ${{ secrets.TEST_EVM_ADDRESS }}
           TEST_EVM_PRIVATE_KEY: ${{ secrets.TEST_EVM_PRIVATE_KEY }}
-          TEST_ENABLE_WAIT_FOR_ACK: "false"
         run: >
           npx vitest run
           --config vitest.e2e.config.ts

@@ -5,8 +5,9 @@ import { useNetwork } from "@/composables/useNetwork";
 import { useWallet } from "@/composables/useWallet";
 import type { NetworkConfig, SpectreRoute } from "@/networks";
 import { makeSpectreA1ToEthTransfer } from "@/spectre/a1-eth-hook.ts";
-import { SPECTRE_DEFAULT_GAS, SPECTRE_GAS_MULTIPLIER, SPECTRE_MIN_FEE_AMOUNT } from "@/spectre/constants.ts";
+import { SPECTRE_DEFAULT_GAS, SPECTRE_GAS_MULTIPLIER } from "@/spectre/constants.ts";
 import { makeSpectreEthToA1Transfer } from "@/spectre/eth-a1-hook.ts";
+import { spectreFeeAmount } from "@/spectre/fees.ts";
 import { createSpectreSigningClient } from "@/spectre/msgTransferCodec.ts";
 
 import { useEthWallet } from "./useEthWallet.ts";
@@ -76,22 +77,25 @@ const createSpectreCosmosBridge = async (network: NetworkConfig, route: SpectreR
       if (simulated > 0) {
         gas = Math.ceil(simulated * SPECTRE_GAS_MULTIPLIER);
       }
-    } catch {
-      // fall back to the fixed default gas
+    } catch (e) {
+      // report it instead of broadcasting a transaction that would most likely fail too
+      throw new Error(`Could not estimate the transfer fee: ${e instanceof Error
+        ? e.message
+        : String(e)}`);
     }
-    const feeAmount = Math.max(
-      SPECTRE_MIN_FEE_AMOUNT,
-      Math.ceil(gas * 0.25)
+    const feeAmount = spectreFeeAmount(
+      gas,
+      network.cosmos.gasPrice
     );
     const result = await client.signAndBroadcast(
       address.value,
       [transfer],
       {
         amount: [
-          { amount: feeAmount + "",
+          { amount: feeAmount.toString(),
             denom: network.cosmos.feeDenom }
         ],
-        gas: gas + ""
+        gas: gas.toString()
       }
     );
     if (result.code !== 0) {

@@ -8,7 +8,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { describe, expect, it } from "vitest";
 
-import { SPECTRE_COSMOS_RPC, SPECTRE_ERC20_ADDRESS, SPECTRE_ICS20_ADDRESS } from "@/spectre/constants";
+import { SPECTRE_COSMOS_RPC, SPECTRE_ERC20_ADDRESS, SPECTRE_ERC20_VOUCHER_DENOM, SPECTRE_ICS20_ADDRESS } from "@/spectre/constants";
 import { makeSpectreEthToA1Transfer } from "@/spectre/eth-a1-hook";
 
 import { withFileLock } from "./_file-lock";
@@ -28,19 +28,15 @@ const ACK_POLL_INTERVAL_MS = 10_000;
 
 const hasEnv = Boolean(EVM_PRIVATE_KEY && (process.env.TEST_COSMOS_ADDRESS || MNEMONIC));
 
-const ibcBalances = async (rpc: string, address: string) => {
-  const client = await StargateClient.connect(rpc);
-  const balances = await client.getAllBalances(address);
-  return new Map(balances.filter((b) => b.denom.startsWith("ibc/")).map((b) => [
-    b.denom,
-    b.amount
-  ]));
-};
+// The expected voucher must be known before sending, or the delivery assertion below is meaningless.
+if (!SPECTRE_ERC20_VOUCHER_DENOM.startsWith("ibc/")) {
+  throw new Error("SPECTRE_ERC20_VOUCHER_DENOM is not configured");
+}
 
-const totalIbcBalance = (balances: Map<string, string>) => [...balances.values()].reduce(
-  (sum, amount) => sum + BigInt(amount),
-  0n
-);
+const voucherBalance = async (client: StargateClient, address: string) => BigInt((await client.getBalance(
+  address,
+  SPECTRE_ERC20_VOUCHER_DENOM
+)).amount);
 
 describe(
   "Sepolia → AtomOne (spectre) Bridge E2E",
@@ -88,14 +84,12 @@ describe(
           `Insufficient ERC20 balance: need ${AMOUNT}, have ${tokenBalance}`
         ).toBeGreaterThanOrEqual(BigInt(AMOUNT));
 
-        const balancesBefore = await ibcBalances(
-          ATOMONE_RPC,
+        const atomone = await StargateClient.connect(ATOMONE_RPC);
+        const voucherBefore = await voucherBalance(
+          atomone,
           cosmosReceiver!
         );
-        console.log(`ibc/ balances before: ${[...balancesBefore.entries()].map(([
-          denom,
-          amount
-        ]) => `${amount} ${denom}`).join(", ") || "(none)"}`);
+        console.log(`${SPECTRE_ERC20_VOUCHER_DENOM} balance before: ${voucherBefore}`);
 
         const { to, data, approveSpender } = makeSpectreEthToA1Transfer({
           baseToken: SPECTRE_ERC20_ADDRESS,
@@ -156,34 +150,38 @@ describe(
         console.log(`Tx confirmed in block ${receipt.blockNumber} (status: ${receipt.status})`);
         expect(receipt.status).toBe("success");
 
-        if (TEST_ENABLE_WAIT_FOR_ACK) {
-          console.log(`Waiting up to ${ACK_TIMEOUT_MS / ONE_MINUTE} minutes for the ibc/ voucher balance on AtomOne...`);
-          const startedAt = Date.now();
-          let balancesAfter = balancesBefore;
-          while (Date.now() - startedAt < ACK_TIMEOUT_MS) {
-            balancesAfter = await ibcBalances(
-              ATOMONE_RPC,
-              cosmosReceiver!
-            );
-            if (totalIbcBalance(balancesAfter) > totalIbcBalance(balancesBefore)) {
-              break;
+        try {
+          if (TEST_ENABLE_WAIT_FOR_ACK) {
+            console.log(`Waiting up to ${ACK_TIMEOUT_MS / ONE_MINUTE} minutes for the voucher balance on AtomOne...`);
+
+            /*
+             * At least AMOUNT rather than exactly AMOUNT: a packet from an earlier run
+             * can be delivered late into the same window.
+             */
+            const expected = voucherBefore + BigInt(AMOUNT);
+            const startedAt = Date.now();
+            let voucherAfter = voucherBefore;
+            while (voucherAfter < expected && Date.now() - startedAt < ACK_TIMEOUT_MS) {
+              await new Promise((resolve) => setTimeout(
+                resolve,
+                ACK_POLL_INTERVAL_MS
+              ));
+              voucherAfter = await voucherBalance(
+                atomone,
+                cosmosReceiver!
+              );
             }
-            await new Promise((resolve) => setTimeout(
-              resolve,
-              ACK_POLL_INTERVAL_MS
-            ));
+            console.log(`${SPECTRE_ERC20_VOUCHER_DENOM} balance after: ${voucherAfter}`);
+            expect(
+              voucherAfter,
+              `${SPECTRE_ERC20_VOUCHER_DENOM} did not gain ${AMOUNT} within ${ACK_TIMEOUT_MS / ONE_MINUTE} minutes`
+            ).toBeGreaterThanOrEqual(expected);
+            console.log("Spectre bridge completed successfully!");
+          } else {
+            console.log("Skipping balance wait (TEST_ENABLE_WAIT_FOR_ACK=false)");
           }
-          console.log(`ibc/ balances after: ${[...balancesAfter.entries()].map(([
-            denom,
-            amount
-          ]) => `${amount} ${denom}`).join(", ") || "(none)"}`);
-          expect(
-            totalIbcBalance(balancesAfter),
-            `ibc/ voucher balance did not increase within ${ACK_TIMEOUT_MS / ONE_MINUTE} minutes`
-          ).toBeGreaterThan(totalIbcBalance(balancesBefore));
-          console.log("Spectre bridge completed successfully!");
-        } else {
-          console.log("Skipping balance wait (TEST_ENABLE_WAIT_FOR_ACK=false)");
+        } finally {
+          await atomone.disconnect();
         }
       },
       ONE_HOUR

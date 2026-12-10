@@ -48,6 +48,9 @@ export interface NetworkConfig {
     rpc: string;
     rest: string;
     feeDenom: string;
+
+    /** gas price in base units of `feeDenom`, as a decimal string (e.g. "0.25") */
+    gasPrice: string;
     spectreClientId: string;
 
     /** tx explorer URL prefix; the tx hash is appended */
@@ -85,6 +88,7 @@ const DEVNET_COSMOS_RPC = env.VITE_SPECTRE_COSMOS_RPC ?? "https://atomone-devnet
 const DEVNET_COSMOS_REST = withTrailingSlash(env.VITE_SPECTRE_COSMOS_REST ?? "https://atomone-devnet-1-api.allinbits.services/");
 const DEVNET_COSMOS_CHAIN_ID = env.VITE_SPECTRE_COSMOS_CHAIN_ID ?? "atomone-devnet-1";
 const DEVNET_COSMOS_CLIENT_ID = env.VITE_SPECTRE_COSMOS_CLIENT_ID ?? "spectre-1";
+const DEVNET_COSMOS_GAS_PRICE = env.VITE_SPECTRE_COSMOS_GAS_PRICE ?? "0.25";
 const DEVNET_EVM_CLIENT_ID = env.VITE_SPECTRE_EVM_CLIENT_ID ?? "atomone-2";
 const DEVNET_ICS20 = (env.VITE_SPECTRE_ICS20_ADDRESS ?? "0xf933092b9632ae8b9d9a4984288a52a557848fbf") as `0x${string}`;
 const DEVNET_ICS26 = (env.VITE_SPECTRE_ICS26_ROUTER_ADDRESS ?? "0x5a106d6892495b026774843751271d5e3b528554") as `0x${string}`;
@@ -109,6 +113,7 @@ export const NETWORKS: Record<NetworkName, NetworkConfig> = {
       rpc: DEVNET_COSMOS_RPC,
       rest: DEVNET_COSMOS_REST,
       feeDenom: env.VITE_SPECTRE_COSMOS_FEE_DENOM ?? "uphoton",
+      gasPrice: DEVNET_COSMOS_GAS_PRICE,
       spectreClientId: DEVNET_COSMOS_CLIENT_ID,
       explorerTx: env.VITE_SPECTRE_COSMOS_EXPLORER_TX ?? `https://testnet.explorer.allinbits.services/${DEVNET_COSMOS_CHAIN_ID}/tx/`
     },
@@ -178,15 +183,14 @@ export const NETWORKS: Record<NetworkName, NetworkConfig> = {
     name: "testnet",
     label: "Testnet",
     available: false,
-    cosmos: {
-      // TODO: replace with the real testnet deployment
-      chainId: "atomone-testnet-1",
+    // TODO: replace with the real testnet deployment
+    cosmos: { chainId: "atomone-testnet-1",
       chainName: "AtomOne Testnet",
       rpc: "https://atomone-testnet-1-rpc.allinbits.services",
       rest: "https://atomone-testnet-1-api.allinbits.services/",
       feeDenom: "uphoton",
-      spectreClientId: ""
-    },
+      gasPrice: "0.25",
+      spectreClientId: "" },
     evm: { chain: "sepolia",
       ics20: ZERO_ADDRESS,
       ics26: ZERO_ADDRESS,
@@ -198,14 +202,13 @@ export const NETWORKS: Record<NetworkName, NetworkConfig> = {
     name: "mainnet",
     label: "Mainnet",
     available: false,
-    cosmos: {
-      chainId: chainConfig.chainId,
+    cosmos: { chainId: chainConfig.chainId,
       chainName: chainConfig.chainName,
       rpc: chainConfig.rpc,
       rest: withTrailingSlash(chainConfig.rest),
       feeDenom: "uphoton",
-      spectreClientId: ""
-    },
+      gasPrice: "0.25",
+      spectreClientId: "" },
     evm: { chain: "ethereum",
       ics20: ZERO_ADDRESS,
       ics26: ZERO_ADDRESS,

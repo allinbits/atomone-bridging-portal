@@ -8,12 +8,9 @@ import { Height } from "cosmjs-types/ibc/core/client/v1/client";
 export const SPECTRE_MSG_TRANSFER_TYPE_URL = "/ibc.applications.transfer.v1.MsgTransfer";
 export const SPECTRE_MSG_TRANSFER_AMINO_TYPE = "cosmos-sdk/MsgTransfer";
 
-export type SpectreMsgTransfer = MsgTransfer & { encoding: string };
-
 // cosmjs-types declares timeoutHeight as required; spectre transfers never set it.
-type SpectreMsgTransferInput = Omit<SpectreMsgTransfer, "timeoutHeight" | "encoding"> & {
+type SpectreMsgTransferInput = Omit<MsgTransfer, "timeoutHeight"> & {
   timeoutHeight?: Height | undefined;
-  encoding: string;
 };
 
 const FIELD_9_ENCODING_TAG = 9 << 3 | 2; // 0x4a
@@ -39,31 +36,11 @@ const omitDefault = <T extends string | number | bigint | boolean | undefined>(i
 };
 
 /**
- * Scans raw MsgTransfer wire bytes for field 9 (encoding, wire type 2) and
- * returns the last value found. Used as a fallback for cosmjs-types versions
- * whose decoder does not know field 9.
- */
-const readField9 = (input: Uint8Array | BinaryReader): string => {
-  const reader = input instanceof BinaryReader
-    ? input
-    : new BinaryReader(input);
-  let encoding = "";
-  while (reader.pos < reader.len) {
-    const tag = reader.uint32();
-    if (tag >>> 3 === 9 && (tag & 7) === 2) {
-      encoding = reader.string();
-    } else {
-      reader.skipType(tag & 7);
-    }
-  }
-  return encoding;
-};
-
-/**
  * Codec for ibc-go v10's MsgTransfer that always emits proto field 9
  * (`encoding`, e.g. "application/x-solidity-abi") exactly once, even when the
  * installed cosmjs-types drops the field. Fields 1-8 are delegated to
  * cosmjs-types with `encoding` cleared, then field 9 is appended manually.
+ * Decoding needs no such fallback: cosmjs-types 0.11 reads field 9 itself.
  */
 export const spectreMsgTransferCodec = {
   typeUrl: SPECTRE_MSG_TRANSFER_TYPE_URL,
@@ -78,21 +55,14 @@ export const spectreMsgTransferCodec = {
     }
     return target;
   },
-  decode (input: Uint8Array | BinaryReader, length?: number): SpectreMsgTransfer {
-    const message = MsgTransfer.decode(
+  decode (input: Uint8Array | BinaryReader, length?: number): MsgTransfer {
+    return MsgTransfer.decode(
       input,
       length
     );
-    if (!message.encoding) {
-      message.encoding = readField9(input);
-    }
-    return message;
   },
-  fromPartial (value: Partial<SpectreMsgTransferInput>): SpectreMsgTransfer {
-    const { encoding, ...rest } = value;
-    const message = MsgTransfer.fromPartial(rest as Partial<MsgTransfer>);
-    message.encoding = encoding ?? "";
-    return message;
+  fromPartial (value: Partial<SpectreMsgTransferInput>): MsgTransfer {
+    return MsgTransfer.fromPartial(value as Partial<MsgTransfer>);
   }
 } satisfies GeneratedType & { typeUrl: string };
 
@@ -115,7 +85,7 @@ export const spectreMsgTransferAminoConverter = {
     timeoutTimestamp,
     memo,
     encoding
-  }: SpectreMsgTransfer) => ({
+  }: MsgTransfer) => ({
     source_port: sourcePort,
     source_channel: sourceChannel,
     token: token,

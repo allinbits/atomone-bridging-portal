@@ -223,29 +223,32 @@ describe(
         ).toBe(0);
 
         if (TEST_ENABLE_WAIT_FOR_ACK) {
-          console.log(`Waiting up to ${ACK_TIMEOUT_MS / ONE_MINUTE} minutes for the wrapped uatone balance to increase on Sepolia...`);
+          console.log(`Waiting up to ${ACK_TIMEOUT_MS / ONE_MINUTE} minutes for the wrapped uatone balance to gain ${AMOUNT} on Sepolia...`);
+
+          /*
+           * At least AMOUNT rather than exactly AMOUNT: a packet from an earlier run
+           * can be delivered late into the same window.
+           */
+          const expected = balanceBefore + BigInt(AMOUNT);
           const startedAt = Date.now();
           let balanceAfter = balanceBefore;
-          while (Date.now() - startedAt < ACK_TIMEOUT_MS) {
+          while (balanceAfter < expected && Date.now() - startedAt < ACK_TIMEOUT_MS) {
+            await new Promise((resolve) => setTimeout(
+              resolve,
+              ACK_POLL_INTERVAL_MS
+            ));
             balanceAfter = await publicClient.readContract({
               address: SPECTRE_WRAPPED_UATONE_ADDRESS,
               abi: erc20Abi,
               functionName: "balanceOf",
               args: [EVM_ADDRESS as `0x${string}`]
             });
-            if (balanceAfter > balanceBefore) {
-              break;
-            }
-            await new Promise((resolve) => setTimeout(
-              resolve,
-              ACK_POLL_INTERVAL_MS
-            ));
           }
           console.log(`Wrapped uatone balance after: ${balanceAfter}`);
           expect(
             balanceAfter,
-            `Wrapped uatone balance did not increase within ${ACK_TIMEOUT_MS / ONE_MINUTE} minutes (finality on Sepolia can take ~15 minutes)`
-          ).toBeGreaterThan(balanceBefore);
+            `Wrapped uatone balance did not gain ${AMOUNT} within ${ACK_TIMEOUT_MS / ONE_MINUTE} minutes (finality on Sepolia can take ~15 minutes)`
+          ).toBeGreaterThanOrEqual(expected);
           console.log("Spectre bridge completed successfully!");
         } else {
           console.log("Skipping balance wait (TEST_ENABLE_WAIT_FOR_ACK=false)");

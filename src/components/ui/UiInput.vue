@@ -11,6 +11,7 @@
       class="rounded bg-grey-300 p-4 outline-none border border-transparent focus:border-light w-full"
       :class="[props.variant === 'row' && 'max-w-32', props.disabled && 'opacity-50 cursor-not-allowed']"
       :type="props.type"
+      :inputmode="props.inputmode"
       :min="props.type === 'number' ? props.min : undefined"
       :max="props.type === 'number' ? props.max : undefined"
       :disabled="props.disabled"
@@ -35,6 +36,9 @@ import { computed, ref } from "vue";
 interface Props {
   modelValue: string | number | null;
   type?: string;
+
+  /** forwarded to the <input>, e.g. "decimal" for token amounts */
+  inputmode?: "none" | "text" | "tel" | "url" | "email" | "numeric" | "decimal" | "search";
   variant?: "col" | "row";
   label?: string;
   placeholder?: string;
@@ -49,6 +53,7 @@ const props = withDefaults(
   {
     modelValue: "",
     type: "text",
+    inputmode: undefined,
     variant: "col",
     label: "",
     placeholder: "",

@@ -35,14 +35,9 @@ const {
   isRabby,
   chainId,
   getBalance,
-  getAtoneBalance,
-  getPhotonBalance,
   used,
   desiredChain
 } = useEthWallet();
-
-// Fetch token balances on chains where ATONE/PHOTON exist
-const isSupportedEvmChain = computed(() => chainId.value === 1 || chainId.value === 8453);
 
 const { data: balance } = useQuery({
   queryKey: [
@@ -53,24 +48,6 @@ const { data: balance } = useQuery({
   enabled: loggedIn
 });
 
-const { data: atoneBalance } = useQuery({
-  queryKey: [
-    "eth-atone-balance",
-    address
-  ],
-  queryFn: () => getAtoneBalance(),
-  enabled: computed(() => loggedIn.value && isSupportedEvmChain.value)
-});
-
-const { data: photonBalance } = useQuery({
-  queryKey: [
-    "eth-photon-balance",
-    address
-  ],
-  queryFn: () => getPhotonBalance(),
-  enabled: computed(() => loggedIn.value && isSupportedEvmChain.value)
-});
-
 const displayBalance = computed(() => {
   if (balance.value) {
     const num = parseFloat(balance.value);
@@ -79,25 +56,8 @@ const displayBalance = computed(() => {
   return "0.0000";
 });
 
-const displayAtoneBalance = computed(() => {
-  if (atoneBalance.value) {
-    const num = parseFloat(atoneBalance.value);
-    return num.toFixed(6);
-  }
-  return "0.000000";
-});
-
-const displayPhotonBalance = computed(() => {
-  if (photonBalance.value) {
-    const num = parseFloat(photonBalance.value);
-    return num.toFixed(6);
-  }
-  return "0.000000";
-});
-
 const chainName = computed(() => {
   if (chainId.value === 1) return "Ethereum";
-  if (chainId.value === 8453) return "Base";
   if (chainId.value === 11155111) return "Sepolia";
   return "Unknown";
 });
@@ -271,14 +231,7 @@ bus.on(
           </div>
           <div class="flex flex-col justify-around">
             <div class="text-light text-200">{{ shorten(address) }}</div>
-            <div class="text-100 text-grey-100">
-              <template v-if="isSupportedEvmChain">
-                {{ displayAtoneBalance }} ATONE
-              </template>
-              <template v-else>
-                {{ displayBalance }} ETH ({{ chainName }})
-              </template>
-            </div>
+            <div class="text-100 text-grey-100">{{ displayBalance }} ETH ({{ chainName }})</div>
           </div>
         </div>
       </template>
@@ -300,12 +253,6 @@ bus.on(
             <div class="text-200 text-grey-100 pt-6 pb-2">{{ $t("components.EthWalletConnect.balance") }}</div>
             <div class="text-300 text-light">
               {{ displayBalance }} ETH
-              <template v-if="isSupportedEvmChain">
-                <br />
-                {{ displayAtoneBalance }} ATONE
-                <br />
-                {{ displayPhotonBalance }} PHOTON
-              </template>
             </div>
             <div class="text-100 text-grey-100 pt-2">
               {{ $t("components.EthWalletConnect.network") }}: {{ chainName }}

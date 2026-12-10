@@ -116,8 +116,13 @@ watch(
   { immediate: true }
 );
 
+const EVM_CHAINS = [
+  "Ethereum",
+  "Sepolia"
+];
+
 const switchEvmIfNeeded = (chainName: string | undefined) => {
-  if (chainName === "Ethereum" || chainName === "Base" || chainName === "Sepolia") {
+  if (chainName && EVM_CHAINS.includes(chainName)) {
     const chain = chainName.toLowerCase() as SupportedChain;
     EthWallet.desiredChain.value = chain;
     if (EthWallet.loggedIn.value) {
@@ -230,8 +235,7 @@ const validateRecipientAddress = computed(() => {
   const address = recipientAddress.value.trim();
   const selectedDest = itemsDest.value[destIndex.value]?.name;
 
-  // Ethereum address validation (0x followed by 40 hex characters)
-  if (selectedDest === "Ethereum" || selectedDest === "Base" || selectedDest === "Sepolia") {
+  if (selectedDest && EVM_CHAINS.includes(selectedDest)) {
     const ethRegex = /^0x[a-fA-F0-9]{40}$/;
     if (!ethRegex.test(address)) {
       return { isValid: false,
@@ -252,7 +256,7 @@ const validateRecipientAddress = computed(() => {
 
 const fillRecipientAddress = computed(() => {
   const selectedDest = itemsDest.value[destIndex.value]?.name;
-  if (selectedDest === "Ethereum" || selectedDest === "Base" || selectedDest === "Sepolia") {
+  if (selectedDest && EVM_CHAINS.includes(selectedDest)) {
     return EthWallet.loggedIn.value
       ? EthWallet.address.value
       : "";
@@ -285,7 +289,7 @@ const formError = computed(() => {
   let base: bigint;
   try {
     base = toBaseUnits(
-      String(amount.value ?? ""),
+      amount.value,
       route.decimals
     );
   } catch (e) {
@@ -328,7 +332,7 @@ const handleButtonClick = async () => {
       route.dest,
       recipientAddress.value,
       route.denom,
-      String(amount.value)
+      amount.value
     );
     amount.value = "";
     recipientAddress.value = "";
@@ -387,14 +391,15 @@ const handleButtonClick = async () => {
       <div class="flex flex-col mb-4">
         <span class="mb-2 text-200 text-grey-100">Amount:</span>
         <div class="group">
+          <!-- Text, not number: UiInput turns number inputs into floats, which rewrite
+               0.0000001 as "1e-7" and round 18-decimal amounts. formError checks the balance. -->
           <UiInput
             :model-value="amount"
             @update:model-value="amount = $event"
-            type="number"
+            type="text"
+            inputmode="decimal"
             placeholder="Enter amount"
             class="w-full"
-            :min="0"
-            :max="Number(max)"
             :disabled="isAmountInputDisabled"
           />
           <!-- Tooltip for disabled state -->

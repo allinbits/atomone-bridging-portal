@@ -9,27 +9,8 @@ import {
   formatUnits,
   type WalletClient
 } from "viem";
-import { base, mainnet, sepolia } from "viem/chains";
+import { mainnet, sepolia } from "viem/chains";
 import { computed, nextTick, Ref, ref } from "vue";
-
-/*
- * Mainnet Ethereum ERC20 addresses for ATONE/PHOTON (Union-era tokens). The
- * Union routes are gone and no mainnet spectre deployment exists yet, so these
- * are unset: the balance getters return "0" while the addresses are null.
- * Fill them from the mainnet network config once it exists.
- */
-export const ERC20_TOKENS = {
-  ATONE: {
-    address: null as `0x${string}` | null,
-    symbol: "ATONE",
-    decimals: 6
-  },
-  PHOTON: {
-    address: null as `0x${string}` | null,
-    symbol: "PHOTON",
-    decimals: 6
-  }
-} as const;
 
 export enum EthWallets {
   metamask = "MetaMask",
@@ -57,11 +38,10 @@ export const getEthWalletHelp = (wallet: EthWallets) => {
   }
 };
 
-export type SupportedChain = "ethereum" | "base" | "sepolia";
+export type SupportedChain = "ethereum" | "sepolia";
 
 const chainConfig = {
   ethereum: mainnet,
-  base: base,
   sepolia: sepolia
 };
 
@@ -151,8 +131,6 @@ const useEthWalletInstance = () => {
     }
 
     queryClient.invalidateQueries({ queryKey: ["eth-balance"] });
-    queryClient.invalidateQueries({ queryKey: ["eth-atone-balance"] });
-    queryClient.invalidateQueries({ queryKey: ["eth-photon-balance"] });
   };
 
   const refreshAddress = async () => {
@@ -174,8 +152,6 @@ const useEthWalletInstance = () => {
     }
     await nextTick();
     queryClient.invalidateQueries({ queryKey: ["eth-balance"] });
-    queryClient.invalidateQueries({ queryKey: ["eth-atone-balance"] });
-    queryClient.invalidateQueries({ queryKey: ["eth-photon-balance"] });
   };
 
   const setupEventListeners = (provider: EIP1193Provider) => {
@@ -420,22 +396,6 @@ const useEthWalletInstance = () => {
     }
   };
 
-  const getAtoneBalance = async (): Promise<string> => {
-    if (!ERC20_TOKENS.ATONE.address) return "0";
-    return getTokenBalance(
-      ERC20_TOKENS.ATONE.address,
-      ERC20_TOKENS.ATONE.decimals
-    );
-  };
-
-  const getPhotonBalance = async (): Promise<string> => {
-    if (!ERC20_TOKENS.PHOTON.address) return "0";
-    return getTokenBalance(
-      ERC20_TOKENS.PHOTON.address,
-      ERC20_TOKENS.PHOTON.decimals
-    );
-  };
-
   const sendTransaction = async (tx: {
     to: string;
     value?: bigint;
@@ -532,8 +492,6 @@ const useEthWalletInstance = () => {
     connect,
     getBalance,
     getTokenBalance,
-    getAtoneBalance,
-    getPhotonBalance,
     sendTransaction,
     signMessage,
     switchChain,

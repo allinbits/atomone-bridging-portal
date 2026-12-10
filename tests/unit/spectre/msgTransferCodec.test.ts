@@ -14,7 +14,8 @@ const SAMPLE = {
     amount: "1000000" },
   sender: "atone1abcdefghijklmnopqrstuvwxyz0123456789",
   receiver: "0x1111111111111111111111111111111111111111",
-  timeoutTimestamp: 1893456000_000000000n,
+  // IBC v2 timeouts are Unix seconds (2030-01-01T00:00:00Z), not nanoseconds
+  timeoutTimestamp: 1893456000n,
   memo: "",
   encoding: SPECTRE_ENCODING
 };
@@ -65,7 +66,7 @@ describe(
     );
 
     it(
-      "round-trips fields 1-8 through cosmjs-types and keeps encoding via the custom decoder",
+      "round-trips every field, including the encoding marker",
       () => {
         const encoded = spectreMsgTransferCodec.encode({ ...SAMPLE,
           timeoutHeight: undefined }).finish();
@@ -78,6 +79,8 @@ describe(
         expect(viaCosmjsTypes.receiver).toBe(SAMPLE.receiver);
         expect(viaCosmjsTypes.timeoutTimestamp).toBe(SAMPLE.timeoutTimestamp);
         expect(viaCosmjsTypes.memo).toBe("");
+        // the installed cosmjs-types knows field 9, so no decode fallback is needed
+        expect(viaCosmjsTypes.encoding).toBe(SPECTRE_ENCODING);
 
         const viaCustom = spectreMsgTransferCodec.decode(encoded);
         expect(viaCustom.encoding).toBe(SPECTRE_ENCODING);

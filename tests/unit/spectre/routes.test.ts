@@ -117,6 +117,26 @@ describe(
     );
 
     it(
+      "accepts the amounts a float would rewrite with an exponent or round",
+      () => {
+        // String(1e-7) is "1e-7", which the amount regex rejects
+        expect(toBaseUnits(
+          "0.0000001",
+          18
+        )).toBe(100_000_000_000n);
+        // Number("0.123456789012345678") is 0.12345678901234568
+        expect(toBaseUnits(
+          "0.123456789012345678",
+          18
+        )).toBe(123_456_789_012_345_678n);
+        expect(toBaseUnits(
+          ".5",
+          6
+        )).toBe(500_000n);
+      }
+    );
+
+    it(
       "rejects empty, zero and malformed amounts",
       () => {
         expect(() => toBaseUnits(

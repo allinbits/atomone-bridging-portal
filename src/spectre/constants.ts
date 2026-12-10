@@ -26,3 +26,6 @@ export const SPECTRE_ICS20_ADDRESS = DEVNET.evm.ics20;
 export const SPECTRE_ICS26_ROUTER_ADDRESS = DEVNET.evm.ics26;
 export const SPECTRE_ERC20_ADDRESS = DEVNET.evm.erc20;
 export const SPECTRE_WRAPPED_UATONE_ADDRESS = (DEVNET.routes.find((route) => route.src === "AtomOne")?.quoteToken ?? DEVNET.evm.erc20) as `0x${string}`;
+
+/** ibc/ voucher minted on AtomOne for the Sepolia test ERC20 */
+export const SPECTRE_ERC20_VOUCHER_DENOM = DEVNET.routes.find((route) => route.src === "Sepolia" && route.baseToken === DEVNET.evm.erc20)?.quoteToken ?? "";
